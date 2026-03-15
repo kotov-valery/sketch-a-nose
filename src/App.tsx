@@ -27,9 +27,15 @@ import {
   toSummary,
   type SessionState,
 } from './domain/session'
-import { FEATURE_OPTIONS, resolveDisplayTarget } from './domain/featureExtraction'
-import type { FeatureDisplayTarget } from './domain/featureExtraction'
+import {
+  FEATURE_OPTIONS_V1,
+  type FaceDetection,
+  type FeatureDisplayTarget,
+  resolveDisplayTarget,
+} from './domain/featureExtraction'
 import { AppSettings, loadAppSettings, saveAppSettings } from './domain/storage'
+import { MediaPipeFaceDetector } from './domain/mediapipeFaceDetector'
+import { cropImageToObjectUrl } from './domain/crop'
 import './index.css'
 
 const PRESET_OPTIONS: TimerPreset[] = ['2', '5', '10', 'custom']
@@ -129,7 +135,7 @@ function FeaturePanel({
   return (
     <div className="timer-panel">
       <div className="timer-presets" role="group" aria-label="Feature selection">
-        {FEATURE_OPTIONS.map((feature) => (
+        {FEATURE_OPTIONS_V1.map((feature) => (
           <button
             key={feature}
             className={selectedFeature === feature ? 'active' : ''}
@@ -154,13 +160,19 @@ function ErrorBanner({ message }: { message: string }) {
 
 export function App() {
   const imageSource = useMemo(() => new WebImageSource(), [])
+  const detector = useMemo(() => new MediaPipeFaceDetector(), [])
   const folderInputRef = useRef<HTMLInputElement | null>(null)
+  const activeCropUrl = useRef<string | null>(null)
 
   const settings: AppSettings = useMemo(() => loadAppSettings(), [])
+  const initialFeature: FeatureKind =
+    settings.selectedFeature === 'full' || settings.selectedFeature === 'eyes'
+      ? settings.selectedFeature
+      : 'full'
 
   const [selectedPreset, setSelectedPreset] = useState<TimerPreset>(settings.selectedPreset)
   const [customMinutes, setCustomMinutes] = useState<number>(settings.customMinutes)
-  const [selectedFeature, setSelectedFeature] = useState<FeatureKind>(settings.selectedFeature ?? 'full')
+  const [selectedFeature, setSelectedFeature] = useState<FeatureKind>(initialFeature)
   const [images, setImages] = useState<ImageEntry[]>([])
   const [folderMeta, setFolderMeta] = useState<FolderMeta | null>(settings.lastFolderMeta ?? null)
   const [statusMessage, setStatusMessage] = useState('No folder selected. Use the button above to pick one.')
@@ -168,19 +180,41 @@ export function App() {
     initializeSession({
       durationMs: resolveDurationMs(settings.selectedPreset, settings.customMinutes),
       imageCount: 0,
-      feature: settings.selectedFeature ?? 'full',
+      feature: initialFeature,
     }),
   )
   const [imageLoadError, setImageLoadError] = useState(false)
+  const [displayImageSrc, setDisplayImageSrc] = useState<string>('')
+  const [detections, setDetections] = useState<Map<string, FaceDetection | null>>(new Map())
+  const [detectionAttempted, setDetectionAttempted] = useState<Set<string>>(new Set())
+  const [detectionInProgress, setDetectionInProgress] = useState<Set<string>>(new Set())
+  const [detectionErrors, setDetectionErrors] = useState<Map<string, string>>(new Map())
 
   const totalDurationMs = useMemo(
     () => resolveDurationMs(selectedPreset, customMinutes),
     [selectedPreset, customMinutes],
   )
-  const featureDisplayTarget: FeatureDisplayTarget = resolveDisplayTarget(sessionState.feature, null)
 
   const currentImage = images[sessionState.currentImageIndex] ?? null
+  const currentImageId = currentImage?.id ?? null
   const summary = toSummary(sessionState)
+
+  const isDetectingCurrent =
+    currentImageId !== null ? detectionInProgress.has(currentImageId) : false
+
+  const currentDetection =
+    currentImageId !== null ? detections.get(currentImageId) ?? null : null
+  const currentDetectionError =
+    currentImageId !== null ? detectionErrors.get(currentImageId) : null
+  const currentHasAttemptedDetection =
+    currentImageId !== null ? detectionAttempted.has(currentImageId) : false
+
+  const featureDisplayTarget: FeatureDisplayTarget = resolveDisplayTarget(
+    sessionState.feature,
+    currentDetection,
+    currentHasAttemptedDetection,
+    currentDetectionError ?? undefined,
+  )
 
   useEffect(() => {
     if (folderInputRef.current) {
@@ -231,14 +265,182 @@ export function App() {
   useEffect(() => {
     return () => {
       releaseImageEntries(images)
+      if (activeCropUrl.current) {
+        URL.revokeObjectURL(activeCropUrl.current)
+      }
     }
   }, [images])
 
+  useEffect(() => {
+    const image = currentImage
+
+    if (!image || sessionState.feature !== 'eyes') {
+      return
+    }
+
+    if (detections.has(image.id) || detectionAttempted.has(image.id) || detectionInProgress.has(image.id)) {
+      return
+    }
+
+    let isCancelled = false
+
+    const runDetection = async () => {
+      setDetectionInProgress((previous) => {
+        const next = new Set(previous)
+        next.add(image.id)
+        return next
+      })
+
+      const detectionImage = new Image()
+      detectionImage.decoding = 'async'
+
+      try {
+        const loaded = new Promise<void>((resolve, reject) => {
+          detectionImage.onload = () => resolve()
+          detectionImage.onerror = () => reject(new Error('Failed to load image for face detection.'))
+          detectionImage.src = image.objectUrl
+        })
+
+        await loaded
+
+        if (isCancelled) {
+          return
+        }
+
+        const result = await detector.detect(detectionImage)
+        if (isCancelled) {
+          return
+        }
+
+        setDetections((previous) => {
+          const next = new Map(previous)
+          next.set(image.id, result.ok ? { ...result.detection, imageId: image.id } : null)
+          return next
+        })
+
+        if (result.ok) {
+          setDetectionErrors((previous) => {
+            const next = new Map(previous)
+            next.delete(image.id)
+            return next
+          })
+        } else {
+          setDetectionErrors((previous) => {
+            const next = new Map(previous)
+            const details = result.details ? `${result.error}: ${result.details}` : result.error
+            next.set(image.id, details)
+            return next
+          })
+        }
+      } catch (error) {
+        if (isCancelled) {
+          return
+        }
+
+        const details = error instanceof Error ? error.message : 'Face detection failed.'
+        setDetections((previous) => {
+          const next = new Map(previous)
+          next.set(image.id, null)
+          return next
+        })
+        setDetectionErrors((previous) => {
+          const next = new Map(previous)
+          next.set(image.id, details)
+          return next
+        })
+      } finally {
+        if (!isCancelled) {
+          setDetectionAttempted((previous) => {
+            const next = new Set(previous)
+            next.add(image.id)
+            return next
+          })
+        }
+
+        setDetectionInProgress((previous) => {
+          const next = new Set(previous)
+          next.delete(image.id)
+          return next
+        })
+      }
+    }
+
+    runDetection()
+
+    return () => {
+      isCancelled = true
+    }
+  }, [currentImageId, sessionState.feature, detector])
+
+  useEffect(() => {
+    const image = currentImage
+    if (!image) {
+      setDisplayImageSrc('')
+      return
+    }
+
+    if (featureDisplayTarget.mode !== 'feature-crop' || !featureDisplayTarget.box) {
+      if (activeCropUrl.current) {
+        URL.revokeObjectURL(activeCropUrl.current)
+        activeCropUrl.current = null
+      }
+      setDisplayImageSrc(image.objectUrl)
+      return
+    }
+
+    let isCancelled = false
+    const { box } = featureDisplayTarget
+
+    const generateCrop = async () => {
+      try {
+        const croppedSrc = await cropImageToObjectUrl({
+          src: image.objectUrl,
+          x: box.x,
+          y: box.y,
+          w: box.w,
+          h: box.h,
+        })
+
+        if (isCancelled) {
+          URL.revokeObjectURL(croppedSrc)
+          return
+        }
+
+        if (activeCropUrl.current) {
+          URL.revokeObjectURL(activeCropUrl.current)
+        }
+
+        activeCropUrl.current = croppedSrc
+        setDisplayImageSrc(croppedSrc)
+      } catch {
+        if (!isCancelled) {
+          setDisplayImageSrc(image.objectUrl)
+        }
+      }
+    }
+
+    generateCrop()
+
+    return () => {
+      isCancelled = true
+    }
+  }, [currentImageId, featureDisplayTarget])
+
   const applyCatalogResult = useCallback(
     (result: ImageCatalogResult) => {
+      releaseImageEntries(images)
       setImages(result.images)
-
       setFolderMeta(result.folderMeta)
+      setDetections(new Map())
+      setDetectionAttempted(new Set())
+      setDetectionInProgress(new Set())
+      setDetectionErrors(new Map())
+      setDisplayImageSrc('')
+      if (activeCropUrl.current) {
+        URL.revokeObjectURL(activeCropUrl.current)
+        activeCropUrl.current = null
+      }
+
       setSessionState(
         initializeSession({
           durationMs: totalDurationMs,
@@ -249,7 +451,7 @@ export function App() {
       setStatusMessage(`Loaded ${result.images.length} image(s) from ${result.folderMeta.label}.`)
       setImageLoadError(false)
     },
-    [totalDurationMs, selectedFeature],
+    [totalDurationMs, selectedFeature, images],
   )
 
   const fallbackPickFolder = () => {
@@ -312,11 +514,15 @@ export function App() {
     }
 
     setImageLoadError(false)
-    setSessionState(startSession(initializeSession({
-      durationMs: totalDurationMs,
-      imageCount: images.length,
-      feature: selectedFeature,
-    })))
+    setSessionState(
+      startSession(
+        initializeSession({
+          durationMs: totalDurationMs,
+          imageCount: images.length,
+          feature: selectedFeature,
+        }),
+      ),
+    )
   }
 
   const handleStop = () => {
@@ -335,9 +541,11 @@ export function App() {
       ? 'Session completed'
       : 'Session ready'
 
-  const featureSubtitle =
-    featureDisplayTarget.showFallback && sessionState.feature !== 'full'
-      ? 'Using full-image fallback until feature extractor is implemented.'
+  const featureStatus =
+    isDetectingCurrent && sessionState.feature === 'eyes'
+      ? 'Detecting eyes for current image...'
+      : featureDisplayTarget.showFallback && selectedFeature !== 'full'
+      ? featureDisplayTarget.reason ?? 'Feature extraction fallback to full image.'
       : null
 
   return (
@@ -389,12 +597,13 @@ export function App() {
           </div>
 
           <p className="status-line">{statusLine}</p>
-          {featureSubtitle ? <p className="status-line">{featureSubtitle}</p> : null}
+          {featureStatus ? <p className="status-line">{featureStatus}</p> : null}
 
           <ErrorBanner message={statusMessage} />
 
           {sessionState.status === 'idle' ? (
             <div className="meta-block">
+              <p>Feature: {FEATURE_LABELS[sessionState.feature]}</p>
               <p>Folder: {folderMeta?.label ?? 'Not selected'}</p>
               <p>Images: {images.length}</p>
             </div>
@@ -423,11 +632,11 @@ export function App() {
 
         <section className="panel image-stage" aria-live="polite">
           <div className="image-wrap">
-            {currentImage ? (
+            {displayImageSrc ? (
               <img
-                key={currentImage.id}
-                src={currentImage.objectUrl}
-                alt={currentImage.name}
+                key={currentImage?.id ?? 'empty'}
+                src={displayImageSrc}
+                alt={currentImage?.name ?? 'No image'}
                 onError={() => setImageLoadError(true)}
                 onLoad={() => setImageLoadError(false)}
               />

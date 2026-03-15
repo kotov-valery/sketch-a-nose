@@ -62,7 +62,10 @@ export interface FeatureDisplayTarget {
   reason?: string
 }
 
-export function getFeatureBox(detection: FaceDetection, feature: Exclude<FeatureKind, 'full'>): BBox | null {
+export function getFeatureBox(
+  detection: FaceDetection,
+  feature: Exclude<FeatureKind, 'full'>,
+): BBox | null {
   switch (feature) {
     case 'eyes':
       return detection.featureBoxes.eyes
@@ -85,12 +88,23 @@ export function getFeatureBox(detection: FaceDetection, feature: Exclude<Feature
 export function resolveDisplayTarget(
   feature: FeatureKind,
   detection: FaceDetection | null,
+  hasAttemptedDetection = false,
+  reason?: string,
 ): FeatureDisplayTarget {
-  if (feature === 'full' || !detection) {
+  if (feature === 'full') {
     return {
       mode: 'full-image',
       feature,
       showFallback: false,
+    }
+  }
+
+  if (!detection) {
+    return {
+      mode: 'full-image',
+      feature,
+      showFallback: hasAttemptedDetection,
+      reason,
     }
   }
 
@@ -100,7 +114,7 @@ export function resolveDisplayTarget(
       mode: 'full-image',
       feature,
       showFallback: true,
-      reason: 'No valid feature box was generated.',
+      reason: reason ?? 'No valid feature box was generated.',
     }
   }
 
@@ -113,3 +127,4 @@ export function resolveDisplayTarget(
 }
 
 export const FEATURE_OPTIONS: FeatureKind[] = ['full', 'eyes', 'nose', 'mouth', 'ears']
+export const FEATURE_OPTIONS_V1: FeatureKind[] = ['full', 'eyes']
