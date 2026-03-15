@@ -170,7 +170,7 @@ export function App() {
 
   const settings: AppSettings = useMemo(() => loadAppSettings(), [])
   const initialFeature: FeatureKind =
-    settings.selectedFeature === 'full' || settings.selectedFeature === 'eyes'
+    settings.selectedFeature === 'full' || settings.selectedFeature === 'eyes' || settings.selectedFeature === 'nose'
       ? settings.selectedFeature
       : 'full'
 
@@ -279,7 +279,7 @@ export function App() {
   useEffect(() => {
     const image = currentImage
 
-    if (!image || sessionState.feature !== 'eyes') {
+    if (sessionState.feature === 'full') {
       return
     }
 
@@ -552,8 +552,8 @@ export function App() {
       : 'Session ready'
 
   const featureStatus =
-    isDetectingCurrent && sessionState.feature === 'eyes'
-      ? 'Detecting eyes for current image...'
+    isDetectingCurrent && sessionState.feature !== 'full'
+      ? `Detecting ${sessionState.feature} for current image...`
       : featureDisplayTarget.showFallback && selectedFeature !== 'full'
       ? featureDisplayTarget.reason ?? 'Feature extraction fallback to full image.'
       : null

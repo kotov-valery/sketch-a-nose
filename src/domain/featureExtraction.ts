@@ -127,4 +127,4 @@ export function resolveDisplayTarget(
 }
 
 export const FEATURE_OPTIONS: FeatureKind[] = ['full', 'eyes', 'nose', 'mouth', 'ears']
-export const FEATURE_OPTIONS_V1: FeatureKind[] = ['full', 'eyes']
+export const FEATURE_OPTIONS_V1: FeatureKind[] = ['full', 'eyes', 'nose']

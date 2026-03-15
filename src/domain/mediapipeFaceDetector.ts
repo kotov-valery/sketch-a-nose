@@ -11,8 +11,10 @@ const MODEL_ASSET_URL = 'https://storage.googleapis.com/mediapipe-assets/face_la
 
 const LEFT_EYE_INDEXES = [33, 246, 161, 160, 159, 158, 157, 173, 133, 155]
 const RIGHT_EYE_INDEXES = [362, 398, 384, 385, 386, 387, 388, 466, 263, 373]
+const NOSE_INDEXES = [1, 2, 3, 4, 5, 6, 197, 196, 195, 168, 98, 327]
 
 const EYE_PAD_RATIO = 0.28
+const NOSE_PAD_RATIO = 0.22
 type LandmarkPoint = { x: number; y: number; z?: number }
 
 export class MediaPipeFaceDetector implements FaceDetector {
@@ -63,6 +65,7 @@ export class MediaPipeFaceDetector implements FaceDetector {
     ])
 
     const eyes = this.extractEyesBox(landmarks, imageWidth, imageHeight)
+    const nose = this.extractNoseBox(landmarks, imageWidth, imageHeight)
 
     return {
       ok: true,
@@ -72,7 +75,7 @@ export class MediaPipeFaceDetector implements FaceDetector {
         confidence: 1,
         featureBoxes: {
           eyes,
-          nose: null,
+          nose,
           mouth: null,
           ears: null,
         },
@@ -140,6 +143,52 @@ export class MediaPipeFaceDetector implements FaceDetector {
       w: boxW,
       h: boxH,
       pad: EYE_PAD_RATIO,
+    }
+  }
+
+  private extractNoseBox(
+    landmarks: LandmarkPoint[],
+    imageWidth: number,
+    imageHeight: number,
+  ): BBox | null {
+    const selectedPoints = NOSE_INDEXES.map((index) => landmarks[index])
+      .filter((point): point is LandmarkPoint => Boolean(point))
+      .map((point) => ({
+        x: Math.max(0, Math.min(point.x, 1)) * imageWidth,
+        y: Math.max(0, Math.min(point.y, 1)) * imageHeight,
+      }))
+
+    if (selectedPoints.length < 4) {
+      return null
+    }
+
+    const xs = selectedPoints.map((point) => point.x)
+    const ys = selectedPoints.map((point) => point.y)
+    const minX = Math.min(...xs)
+    const minY = Math.min(...ys)
+    const maxX = Math.max(...xs)
+    const maxY = Math.max(...ys)
+
+    const w = maxX - minX
+    const h = maxY - minY
+    const padX = w * NOSE_PAD_RATIO
+    const padY = h * NOSE_PAD_RATIO
+
+    const x = Math.max(0, Math.floor(minX - padX))
+    const y = Math.max(0, Math.floor(minY - padY))
+    const boxW = Math.min(imageWidth - x, Math.floor(w + padX * 2))
+    const boxH = Math.min(imageHeight - y, Math.floor(h + padY * 2))
+
+    if (boxW < 1 || boxH < 1) {
+      return null
+    }
+
+    return {
+      x,
+      y,
+      w: boxW,
+      h: boxH,
+      pad: NOSE_PAD_RATIO,
     }
   }
 }
