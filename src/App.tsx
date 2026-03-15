@@ -170,7 +170,10 @@ export function App() {
 
   const settings: AppSettings = useMemo(() => loadAppSettings(), [])
   const initialFeature: FeatureKind =
-    settings.selectedFeature === 'full' || settings.selectedFeature === 'eyes' || settings.selectedFeature === 'nose'
+    settings.selectedFeature === 'full' ||
+    settings.selectedFeature === 'eyes' ||
+    settings.selectedFeature === 'nose' ||
+    settings.selectedFeature === 'mouth'
       ? settings.selectedFeature
       : 'full'
 
@@ -279,7 +282,7 @@ export function App() {
   useEffect(() => {
     const image = currentImage
 
-    if (sessionState.feature === 'full') {
+    if (!image || sessionState.feature === 'full') {
       return
     }
 
