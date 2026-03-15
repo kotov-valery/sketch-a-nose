@@ -1,3 +1,7 @@
+import type { FeatureKind } from './featureExtraction'
+
+export type { FeatureKind } from './featureExtraction'
+
 export type TimerPreset = '2' | '5' | '10' | 'custom'
 
 export type SessionStatus = 'idle' | 'running' | 'completed'
@@ -5,6 +9,7 @@ export type SessionStatus = 'idle' | 'running' | 'completed'
 export interface SessionConfig {
   durationMs: number
   imageCount: number
+  feature: FeatureKind
 }
 
 export interface SessionState {
@@ -19,6 +24,7 @@ export interface SessionState {
   startedAt: number | null
   lastTickAt: number | null
   endedAt: number | null
+  feature: FeatureKind
 }
 
 export interface SessionSummary {
@@ -52,6 +58,7 @@ export function initializeSession(config: SessionConfig): SessionState {
     startedAt: null,
     lastTickAt: null,
     endedAt: null,
+    feature: config.feature,
   }
 }
 

@@ -17,6 +17,7 @@ import {
 } from './domain/imageCatalog'
 import {
   TimerPreset,
+  type FeatureKind,
   calculateSessionDurationMs,
   initializeSession,
   nextImage,
@@ -26,10 +27,19 @@ import {
   toSummary,
   type SessionState,
 } from './domain/session'
+import { FEATURE_OPTIONS, resolveDisplayTarget } from './domain/featureExtraction'
+import type { FeatureDisplayTarget } from './domain/featureExtraction'
 import { AppSettings, loadAppSettings, saveAppSettings } from './domain/storage'
 import './index.css'
 
 const PRESET_OPTIONS: TimerPreset[] = ['2', '5', '10', 'custom']
+const FEATURE_LABELS: Record<FeatureKind, string> = {
+  full: 'Full Face',
+  eyes: 'Eyes',
+  nose: 'Nose',
+  mouth: 'Mouth',
+  ears: 'Ears',
+}
 
 function formatMs(ms: number) {
   const safeMs = Math.max(0, Math.ceil(ms / 1000))
@@ -58,7 +68,7 @@ function AppHeader() {
     <header className="top-bar">
       <div>
         <h1>Facial Feature Study</h1>
-        <p>Browser-first full-face timer practice</p>
+        <p>Browser-first timer practice</p>
       </div>
     </header>
   )
@@ -109,6 +119,31 @@ function TimerButtonPanel({
   )
 }
 
+function FeaturePanel({
+  selectedFeature,
+  onFeatureChange,
+}: {
+  selectedFeature: FeatureKind
+  onFeatureChange: (feature: FeatureKind) => void
+}) {
+  return (
+    <div className="timer-panel">
+      <div className="timer-presets" role="group" aria-label="Feature selection">
+        {FEATURE_OPTIONS.map((feature) => (
+          <button
+            key={feature}
+            className={selectedFeature === feature ? 'active' : ''}
+            onClick={() => onFeatureChange(feature)}
+            type="button"
+          >
+            {FEATURE_LABELS[feature]}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function ErrorBanner({ message }: { message: string }) {
   if (!message) {
     return null
@@ -125,6 +160,7 @@ export function App() {
 
   const [selectedPreset, setSelectedPreset] = useState<TimerPreset>(settings.selectedPreset)
   const [customMinutes, setCustomMinutes] = useState<number>(settings.customMinutes)
+  const [selectedFeature, setSelectedFeature] = useState<FeatureKind>(settings.selectedFeature ?? 'full')
   const [images, setImages] = useState<ImageEntry[]>([])
   const [folderMeta, setFolderMeta] = useState<FolderMeta | null>(settings.lastFolderMeta ?? null)
   const [statusMessage, setStatusMessage] = useState('No folder selected. Use the button above to pick one.')
@@ -132,6 +168,7 @@ export function App() {
     initializeSession({
       durationMs: resolveDurationMs(settings.selectedPreset, settings.customMinutes),
       imageCount: 0,
+      feature: settings.selectedFeature ?? 'full',
     }),
   )
   const [imageLoadError, setImageLoadError] = useState(false)
@@ -140,6 +177,7 @@ export function App() {
     () => resolveDurationMs(selectedPreset, customMinutes),
     [selectedPreset, customMinutes],
   )
+  const featureDisplayTarget: FeatureDisplayTarget = resolveDisplayTarget(sessionState.feature, null)
 
   const currentImage = images[sessionState.currentImageIndex] ?? null
   const summary = toSummary(sessionState)
@@ -157,10 +195,11 @@ export function App() {
         initializeSession({
           durationMs: totalDurationMs,
           imageCount: images.length,
+          feature: selectedFeature,
         }),
       )
     }
-  }, [totalDurationMs, images.length, sessionState.status])
+  }, [totalDurationMs, images.length, selectedFeature, sessionState.status])
 
   useEffect(() => {
     setImageLoadError(false)
@@ -184,9 +223,10 @@ export function App() {
     saveAppSettings({
       selectedPreset,
       customMinutes,
+      selectedFeature,
       lastFolderMeta: folderMeta,
     })
-  }, [selectedPreset, customMinutes, folderMeta])
+  }, [selectedPreset, customMinutes, selectedFeature, folderMeta])
 
   useEffect(() => {
     return () => {
@@ -203,12 +243,13 @@ export function App() {
         initializeSession({
           durationMs: totalDurationMs,
           imageCount: result.images.length,
+          feature: selectedFeature,
         }),
       )
       setStatusMessage(`Loaded ${result.images.length} image(s) from ${result.folderMeta.label}.`)
       setImageLoadError(false)
     },
-    [totalDurationMs],
+    [totalDurationMs, selectedFeature],
   )
 
   const fallbackPickFolder = () => {
@@ -274,6 +315,7 @@ export function App() {
     setSessionState(startSession(initializeSession({
       durationMs: totalDurationMs,
       imageCount: images.length,
+      feature: selectedFeature,
     })))
   }
 
@@ -292,6 +334,11 @@ export function App() {
       : sessionState.status === 'completed'
       ? 'Session completed'
       : 'Session ready'
+
+  const featureSubtitle =
+    featureDisplayTarget.showFallback && sessionState.feature !== 'full'
+      ? 'Using full-image fallback until feature extractor is implemented.'
+      : null
 
   return (
     <div className="app-shell">
@@ -312,6 +359,8 @@ export function App() {
               className="hidden-input"
             />
           </div>
+
+          <FeaturePanel selectedFeature={selectedFeature} onFeatureChange={setSelectedFeature} />
 
           <TimerButtonPanel
             selectedPreset={selectedPreset}
@@ -340,6 +389,7 @@ export function App() {
           </div>
 
           <p className="status-line">{statusLine}</p>
+          {featureSubtitle ? <p className="status-line">{featureSubtitle}</p> : null}
 
           <ErrorBanner message={statusMessage} />
 
