@@ -1,12 +1,5 @@
 export type FeatureKind = 'full' | 'eyes' | 'nose' | 'mouth' | 'ears'
 
-export type DetectionStatus =
-  | 'idle'
-  | 'running'
-  | 'ready'
-  | 'fallback'
-  | 'error'
-
 export interface BBox {
   x: number
   y: number
@@ -26,13 +19,6 @@ export interface FaceDetection {
     ears: BBox[] | null
   }
   error?: string
-}
-
-export interface ImageFeatureState {
-  feature: FeatureKind
-  showFallback: boolean
-  detectionStatus: DetectionStatus
-  message?: string
 }
 
 export interface FaceDetectionSuccess {
@@ -60,6 +46,12 @@ export interface FeatureDisplayTarget {
   box?: BBox
   showFallback: boolean
   reason?: string
+}
+
+const SUPPORTED_SESSION_FEATURES_V1 = ['full', 'eyes', 'nose', 'mouth'] as const
+
+export function sanitizeFeature(feature: FeatureKind): FeatureKind {
+  return SUPPORTED_SESSION_FEATURES_V1.includes(feature) ? feature : 'full'
 }
 
 export function getFeatureBox(
@@ -126,5 +118,4 @@ export function resolveDisplayTarget(
   }
 }
 
-export const FEATURE_OPTIONS: FeatureKind[] = ['full', 'eyes', 'nose', 'mouth', 'ears']
 export const FEATURE_OPTIONS_V1: FeatureKind[] = ['full', 'eyes', 'nose', 'mouth']

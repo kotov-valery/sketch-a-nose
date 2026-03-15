@@ -32,6 +32,7 @@ import {
   FEATURE_OPTIONS_V1,
   type FaceDetection,
   type FeatureDisplayTarget,
+  sanitizeFeature,
   resolveDisplayTarget,
 } from './domain/featureExtraction'
 import { AppSettings, loadAppSettings, saveAppSettings } from './domain/storage'
@@ -64,10 +65,6 @@ function formatBytes(bytes: number) {
     return `${(bytes / 1024).toFixed(1)} KB`
   }
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
-
-function resolveDurationMs(preset: TimerPreset, customMinutes: number) {
-  return calculateSessionDurationMs(preset, customMinutes)
 }
 
 function AppHeader() {
@@ -169,13 +166,7 @@ export function App() {
   const activeCropUrl = useRef<string | null>(null)
 
   const settings: AppSettings = useMemo(() => loadAppSettings(), [])
-  const initialFeature: FeatureKind =
-    settings.selectedFeature === 'full' ||
-    settings.selectedFeature === 'eyes' ||
-    settings.selectedFeature === 'nose' ||
-    settings.selectedFeature === 'mouth'
-      ? settings.selectedFeature
-      : 'full'
+  const initialFeature = sanitizeFeature(settings.selectedFeature)
 
   const [selectedPreset, setSelectedPreset] = useState<TimerPreset>(settings.selectedPreset)
   const [customMinutes, setCustomMinutes] = useState<number>(settings.customMinutes)
@@ -185,7 +176,7 @@ export function App() {
   const [statusMessage, setStatusMessage] = useState('No folder selected. Use the button above to pick one.')
   const [sessionState, setSessionState] = useState<SessionState>(() =>
     initializeSession({
-      durationMs: resolveDurationMs(settings.selectedPreset, settings.customMinutes),
+      durationMs: calculateSessionDurationMs(settings.selectedPreset, settings.customMinutes),
       imageCount: 0,
       feature: initialFeature,
     }),
@@ -198,7 +189,7 @@ export function App() {
   const [detectionErrors, setDetectionErrors] = useState<Map<string, string>>(new Map())
 
   const totalDurationMs = useMemo(
-    () => resolveDurationMs(selectedPreset, customMinutes),
+    () => calculateSessionDurationMs(selectedPreset, customMinutes),
     [selectedPreset, customMinutes],
   )
 
