@@ -549,7 +549,7 @@ export function App() {
 
   const statusLine =
     sessionState.status === 'running'
-      ? `Remaining: ${formatMs(sessionState.remainingMs)} · Image ${currentImage ? sessionState.currentImageIndex + 1 : 0} / ${images.length}`
+      ? `Remaining: ${formatMs(sessionState.remainingMs)} · Image ${currentImage ? sessionState.deckIndex + 1 : 0} / ${images.length}`
       : sessionState.status === 'completed'
       ? 'Session completed'
       : 'Session ready'

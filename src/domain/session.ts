@@ -17,6 +17,8 @@ export interface SessionState {
   durationMs: number
   remainingMs: number
   imageCount: number
+  imageOrder: number[]
+  deckIndex: number
   currentImageIndex: number
   completedCount: number
   skippedCount: number
@@ -31,6 +33,27 @@ export interface SessionSummary {
   completed: number
   skipped: number
   elapsedMs: number
+}
+
+function createImageOrder(imageCount: number): number[] {
+  const order = Array.from({ length: imageCount }, (_, index) => index)
+
+  for (let index = order.length - 1; index > 0; index -= 1) {
+    const swapWith = Math.floor(Math.random() * (index + 1))
+    const value = order[index]
+    order[index] = order[swapWith]
+    order[swapWith] = value
+  }
+
+  return order
+}
+
+function safeImageOrder(state: SessionState): number[] {
+  if (state.imageOrder.length === state.imageCount) {
+    return state.imageOrder
+  }
+
+  return Array.from({ length: state.imageCount }, (_, index) => index)
 }
 
 export function calculateSessionDurationMs(
@@ -51,6 +74,8 @@ export function initializeSession(config: SessionConfig): SessionState {
     durationMs: config.durationMs,
     remainingMs: config.durationMs,
     imageCount: config.imageCount,
+    imageOrder: Array.from({ length: config.imageCount }, (_, index) => index),
+    deckIndex: 0,
     currentImageIndex: 0,
     completedCount: 0,
     skippedCount: 0,
@@ -68,15 +93,19 @@ export function startSession(state: SessionState): SessionState {
   }
 
   const now = Date.now()
+  const imageOrder = createImageOrder(state.imageCount)
+  const currentImageIndex = imageOrder[0] ?? 0
 
   return {
     ...state,
     status: 'running',
     remainingMs: state.durationMs,
     elapsedMs: 0,
-    currentImageIndex: 0,
+    imageOrder,
+    deckIndex: 0,
     completedCount: 0,
     skippedCount: 0,
+    currentImageIndex,
     startedAt: now,
     lastTickAt: now,
     endedAt: null,
@@ -126,9 +155,14 @@ export function nextImage(state: SessionState, didSkip = false): SessionState {
     return state
   }
 
+  const imageOrder = safeImageOrder(state)
+  const deckIndex = (state.deckIndex + 1) % state.imageCount
+  const currentImageIndex = imageOrder[deckIndex] ?? 0
+
   return {
     ...state,
-    currentImageIndex: (state.currentImageIndex + 1) % state.imageCount,
+    deckIndex,
+    currentImageIndex,
     completedCount: state.completedCount + (didSkip ? 0 : 1),
     skippedCount: state.skippedCount + (didSkip ? 1 : 0),
   }
@@ -139,12 +173,14 @@ export function previousImage(state: SessionState): SessionState {
     return state
   }
 
-  const previousIndex =
-    state.currentImageIndex - 1 < 0 ? state.imageCount - 1 : state.currentImageIndex - 1
+  const imageOrder = safeImageOrder(state)
+  const deckIndex = state.deckIndex - 1 < 0 ? state.imageCount - 1 : state.deckIndex - 1
+  const currentImageIndex = imageOrder[deckIndex] ?? 0
 
   return {
     ...state,
-    currentImageIndex: previousIndex,
+    deckIndex,
+    currentImageIndex,
   }
 }
 
