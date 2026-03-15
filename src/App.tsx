@@ -21,6 +21,7 @@ import {
   calculateSessionDurationMs,
   initializeSession,
   nextImage,
+  previousImage,
   startSession,
   stopSession,
   tickSession,
@@ -128,9 +129,11 @@ function TimerButtonPanel({
 function FeaturePanel({
   selectedFeature,
   onFeatureChange,
+  disabled,
 }: {
   selectedFeature: FeatureKind
   onFeatureChange: (feature: FeatureKind) => void
+  disabled: boolean
 }) {
   return (
     <div className="timer-panel">
@@ -140,6 +143,7 @@ function FeaturePanel({
             key={feature}
             className={selectedFeature === feature ? 'active' : ''}
             onClick={() => onFeatureChange(feature)}
+            disabled={disabled}
             type="button"
           >
             {FEATURE_LABELS[feature]}
@@ -201,6 +205,7 @@ export function App() {
 
   const isDetectingCurrent =
     currentImageId !== null ? detectionInProgress.has(currentImageId) : false
+  const isSessionRunning = sessionState.status === 'running'
 
   const currentDetection =
     currentImageId !== null ? detections.get(currentImageId) ?? null : null
@@ -534,6 +539,11 @@ export function App() {
     setImageLoadError(false)
   }
 
+  const handlePrevious = () => {
+    setSessionState((current) => previousImage(current))
+    setImageLoadError(false)
+  }
+
   const statusLine =
     sessionState.status === 'running'
       ? `Remaining: ${formatMs(sessionState.remainingMs)} · Image ${currentImage ? sessionState.currentImageIndex + 1 : 0} / ${images.length}`
@@ -568,7 +578,11 @@ export function App() {
             />
           </div>
 
-          <FeaturePanel selectedFeature={selectedFeature} onFeatureChange={setSelectedFeature} />
+          <FeaturePanel
+            selectedFeature={selectedFeature}
+            onFeatureChange={setSelectedFeature}
+            disabled={isSessionRunning}
+          />
 
           <TimerButtonPanel
             selectedPreset={selectedPreset}
@@ -587,6 +601,9 @@ export function App() {
               Start
             </button>
 
+            <button type="button" onClick={handlePrevious} disabled={sessionState.status !== 'running'}>
+              Previous image
+            </button>
             <button type="button" onClick={handleNext} disabled={sessionState.status !== 'running'}>
               Next image
             </button>

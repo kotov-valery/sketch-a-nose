@@ -134,6 +134,20 @@ export function nextImage(state: SessionState, didSkip = false): SessionState {
   }
 }
 
+export function previousImage(state: SessionState): SessionState {
+  if (state.status !== 'running' || state.imageCount < 1) {
+    return state
+  }
+
+  const previousIndex =
+    state.currentImageIndex - 1 < 0 ? state.imageCount - 1 : state.currentImageIndex - 1
+
+  return {
+    ...state,
+    currentImageIndex: previousIndex,
+  }
+}
+
 export function toSummary(state: SessionState): SessionSummary {
   return {
     completed: state.completedCount,
