@@ -6,7 +6,8 @@ import {
   FaceDetector,
 } from './featureExtraction'
 
-const WARMUP_WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm'
+const WARMUP_WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.20/wasm'
+const WARMUP_WASM_PATH_FALLBACK = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/wasm'
 const MODEL_ASSET_URL = 'https://storage.googleapis.com/mediapipe-assets/face_landmarker.task'
 
 const LEFT_EYE_INDEXES = [33, 246, 161, 160, 159, 158, 157, 173, 133, 155]
@@ -102,18 +103,28 @@ export class MediaPipeFaceDetector implements FaceDetector {
   }
 
   private async initLandmarker(): Promise<FaceLandmarker> {
-    const vision = await FilesetResolver.forVisionTasks(WARMUP_WASM_PATH)
-    const landmarker = await FaceLandmarker.createFromOptions(vision, {
-      baseOptions: {
-        modelAssetPath: MODEL_ASSET_URL,
-      },
-      outputFaceBlendshapes: false,
-      outputFacialTransformationMatrixes: false,
-      runningMode: 'IMAGE',
-      numFaces: 1,
-    })
+    const wasmPaths = [WARMUP_WASM_PATH, WARMUP_WASM_PATH_FALLBACK]
 
-    return landmarker
+    for (const wasmPath of wasmPaths) {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(wasmPath)
+        const landmarker = await FaceLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: MODEL_ASSET_URL,
+          },
+          outputFaceBlendshapes: false,
+          outputFacialTransformationMatrixes: false,
+          runningMode: 'IMAGE',
+          numFaces: 1,
+        })
+
+        return landmarker
+      } catch (error) {
+        console.warn(`Failed to initialize MediaPipe runtime from ${wasmPath}`, error)
+      }
+    }
+
+    throw new Error('Failed to initialize MediaPipe Vision runtime. Check network connectivity and CDN access.')
   }
 
   private extractEyesBox(
