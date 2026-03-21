@@ -130,39 +130,101 @@ export function stopSession(state: SessionState): SessionState {
   }
 }
 
+function completeSession(state: SessionState, now = Date.now()): SessionState {
+  return {
+    ...state,
+    status: 'completed',
+    remainingMs: 0,
+    lastTickAt: now,
+    endedAt: now,
+  }
+}
+
 export function tickSession(state: SessionState, now = Date.now()): SessionState {
   if (state.status !== 'running' || state.startedAt === null || state.lastTickAt === null) {
     return state
   }
 
   const delta = now - state.lastTickAt
-  const elapsed = Math.min(state.elapsedMs + Math.max(0, delta), state.durationMs)
-  const remaining = Math.max(state.durationMs - elapsed, 0)
-  const isCompleted = remaining <= 0
+  const safeDelta = Math.max(0, delta)
+  const imageElapsed = Math.min(safeDelta, state.remainingMs)
+  const nextElapsed = state.elapsedMs + imageElapsed
+  const nextRemaining = state.remainingMs - imageElapsed
+
+  if (nextRemaining > 0) {
+    return {
+      ...state,
+      elapsedMs: nextElapsed,
+      remainingMs: nextRemaining,
+      lastTickAt: now,
+      status: 'running',
+      endedAt: null,
+    }
+  }
+
+  const imageOrder = safeImageOrder(state)
+  const isLastImage = state.deckIndex >= state.imageCount - 1
+
+  if (isLastImage) {
+    return {
+      ...completeSession(state, now),
+      elapsedMs: nextElapsed,
+      completedCount: state.completedCount + 1,
+    }
+  }
+
+  const deckIndex = state.deckIndex + 1
+  const currentImageIndex = imageOrder[deckIndex] ?? 0
 
   return {
     ...state,
-    elapsedMs: elapsed,
-    remainingMs: remaining,
+    elapsedMs: nextElapsed,
+    remainingMs: state.durationMs,
+    deckIndex,
+    currentImageIndex,
+    completedCount: state.completedCount + 1,
     lastTickAt: now,
-    status: isCompleted ? 'completed' : 'running',
-    endedAt: isCompleted ? now : null,
+    endedAt: null,
+    status: 'running',
   }
 }
 
-export function nextImage(state: SessionState, didSkip = false): SessionState {
+export function nextImage(state: SessionState, didSkip = false, now = Date.now()): SessionState {
   if (state.status !== 'running' || state.imageCount < 1) {
     return state
   }
 
   const imageOrder = safeImageOrder(state)
+  const isLastImage = state.deckIndex >= state.imageCount - 1
+
+  if (isLastImage) {
+    const nowMs = now
+    const delta = state.lastTickAt === null ? 0 : Math.max(0, nowMs - state.lastTickAt)
+    const imageElapsed = Math.min(delta, state.remainingMs)
+
+    return {
+      ...completeSession(state, nowMs),
+      elapsedMs: state.elapsedMs + imageElapsed,
+      completedCount: state.completedCount + (didSkip ? 0 : 1),
+      skippedCount: state.skippedCount + (didSkip ? 1 : 0),
+      remainingMs: 0,
+      lastTickAt: nowMs,
+    }
+  }
+
   const deckIndex = (state.deckIndex + 1) % state.imageCount
   const currentImageIndex = imageOrder[deckIndex] ?? 0
+  const nowMs = now
+  const delta = state.lastTickAt === null ? 0 : Math.max(0, nowMs - state.lastTickAt)
+  const imageElapsed = Math.min(delta, state.remainingMs)
 
   return {
     ...state,
     deckIndex,
     currentImageIndex,
+    elapsedMs: state.elapsedMs + imageElapsed,
+    remainingMs: state.durationMs,
+    lastTickAt: nowMs,
     completedCount: state.completedCount + (didSkip ? 0 : 1),
     skippedCount: state.skippedCount + (didSkip ? 1 : 0),
   }
@@ -174,6 +236,15 @@ export function previousImage(state: SessionState): SessionState {
   }
 
   const imageOrder = safeImageOrder(state)
+  if (state.deckIndex <= 0) {
+    return {
+      ...state,
+      remainingMs: state.durationMs,
+      lastTickAt: Date.now(),
+      elapsedMs: state.elapsedMs,
+    }
+  }
+
   const deckIndex = state.deckIndex - 1 < 0 ? state.imageCount - 1 : state.deckIndex - 1
   const currentImageIndex = imageOrder[deckIndex] ?? 0
 
@@ -181,6 +252,8 @@ export function previousImage(state: SessionState): SessionState {
     ...state,
     deckIndex,
     currentImageIndex,
+    remainingMs: state.durationMs,
+    lastTickAt: Date.now(),
   }
 }
 
